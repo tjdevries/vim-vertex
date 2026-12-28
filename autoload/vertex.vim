@@ -64,25 +64,78 @@ function! vertex#find_couples()
 endfunction
 " }}}
 " {{{2 find_markers
+function! s:parse_line_cached(current_line, left_marker, right_marker, has_comment, comment_prefix) abort
+    if a:current_line !~ a:right_marker && a:current_line !~ a:left_marker
+        return ''
+    endif
+
+    if a:has_comment
+        let l = a:comment_prefix
+        let commentstart = match(a:current_line, l)
+        if commentstart < 0
+            let commentstart = 0
+        endif
+
+        let return_line = a:current_line[commentstart :]
+
+        if a:current_line !~ l . '\s*' . a:left_marker &&
+                    \ a:current_line !~ a:right_marker
+            let foldstart = match(a:current_line, '\s*' . a:left_marker)
+            return a:current_line[foldstart :]
+        elseif a:current_line !~ l . '\s*' . a:right_marker &&
+                    \ a:current_line !~ a:left_marker
+            let foldstart = match(a:current_line, '\s*' . a:right_marker)
+            return a:current_line[foldstart :]
+        elseif a:current_line =~ '^\s*' . return_line
+            return a:current_line
+        else
+            return return_line
+        endif
+    else
+        return a:current_line
+    endif
+endfunction
+
 function! vertex#find_markers()
     if g:debug_secret_markers
         echom 'Finding markers...'
     endif
 
-    let start_lines = vertex#search_markers(vertex#util#get_left_fold_marker())
-    let end_lines = vertex#search_markers(vertex#util#get_right_fold_marker())
+    let markers = split(&foldmarker, ',')
+    let left_marker = markers[0]
+    let right_marker = markers[1]
 
-    let ordered_markers = vertex#util#combine_ordered_lists(start_lines, end_lines)
-
-    if g:debug_secret_markers
-        echo "Start lines: "
-        echon start_lines
-        echo "End   lines: "
-        echon end_lines
+    let has_comment = exists('&commentstring') && !empty(&commentstring)
+    let comment_prefix = ''
+    if has_comment
+        let surr = vertex#util#surroundings()
+        if len(surr) >= 2
+            let comment_prefix = vertex#util#strip(surr[0])
+        else
+            let has_comment = 0
+        endif
     endif
 
-    " initial_pos
-    " goto initial_pos
+    let pat = '\V' . escape(left_marker, '\') . '\|' . escape(right_marker, '\')
+    let last_line = line('$')
+    call cursor(1, 1)
+
+    let ordered_markers = []
+    while search(pat, 'cW') > 0
+        let line_num = line('.')
+        let line_text = getline(line_num)
+        let line_content = s:parse_line_cached(line_text, left_marker, right_marker, has_comment, comment_prefix)
+        let line_dict = {}
+        let line_dict[line_num] = {
+                    \ 'content': line_content,
+                    \ 'append': line_text == line_content ? 0 : 1,
+                    \ }
+        call add(ordered_markers, line_dict)
+        if line_num >= last_line
+            break
+        endif
+        call cursor(line_num + 1, 1)
+    endwhile
 
     return ordered_markers
 endfunction
@@ -139,9 +192,12 @@ function! vertex#parse_line(line_num)
     set magic
 
     let current_line = getline(a:line_num)
+    let markers = split(&foldmarker, ',')
+    let left_marker = markers[0]
+    let right_marker = markers[1]
 
     " If there are no fold in the current line, return an empty string
-    if current_line !~ vertex#util#get_right_fold_marker() && current_line !~ vertex#util#get_left_fold_marker()
+    if stridx(current_line, left_marker) < 0 && stridx(current_line, right_marker) < 0
         return ''
     endif
 
@@ -150,14 +206,14 @@ function! vertex#parse_line(line_num)
         let [l, r] = vertex#util#surroundings()
         let l = vertex#util#strip(l)
         " TODO: Improve this searching?
-        let commentstart = match(getline(a:line_num), l)
+        let commentstart = match(current_line, l)
         if commentstart < 0
             let commentstart = 0
         endif
 
-        execute "let return_line = current_line[" . commentstart . ":]"
+        let return_line = current_line[commentstart :]
         if g:debug_secret_markers
-            echom 'Parsing line: `' . getline(a:line_num) . '`'
+            echom 'Parsing line: `' . current_line . '`'
             echom ' l, r: [' . l . ', ' .  r . ']'
             echom ' commentstart -> ' . commentstart
             echom ' return_line (' . a:line_num . '): `' . return_line . '`'
@@ -171,10 +227,10 @@ function! vertex#parse_line(line_num)
         "   Have to make sure there is text between the comment and the marker
         "   And then also check that it isn't the case we are examining the
         "       other kind of marked line
-        if current_line !~ l . '\s*' . vertex#util#get_left_fold_marker() &&
-                    \ current_line !~ vertex#util#get_right_fold_marker()
-            let foldstart = match(getline(a:line_num), '\s*' . vertex#util#get_left_fold_marker())
-            execute "let return_line = current_line[" . foldstart . ":]"
+        if current_line !~ l . '\s*' . left_marker &&
+                    \ current_line !~ right_marker
+            let foldstart = match(current_line, '\s*' . left_marker)
+            let return_line = current_line[foldstart :]
 
             if g:debug_secret_markers
                 echom ' -- line: ' . a:line_num . ' has text between comment and left fold -- '
@@ -183,10 +239,10 @@ function! vertex#parse_line(line_num)
 
             return return_line
         "   Check the reverse case in terms of the folds
-        elseif current_line !~ l . '\s*' . vertex#util#get_right_fold_marker() &&
-                    \ current_line !~ vertex#util#get_left_fold_marker()
-            let foldstart = match(getline(a:line_num), '\s*' . vertex#util#get_right_fold_marker())
-            execute "let return_line = current_line[" . foldstart . ":]"
+        elseif current_line !~ l . '\s*' . right_marker &&
+                    \ current_line !~ left_marker
+            let foldstart = match(current_line, '\s*' . right_marker)
+            let return_line = current_line[foldstart :]
 
             if g:debug_secret_markers
                 echom ' -- line: ' . a:line_num . ' has text between comment and right fold -- '
