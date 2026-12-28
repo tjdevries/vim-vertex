@@ -145,7 +145,7 @@ function! vertex#parse_line(line_num)
         return ''
     endif
 
-    if exists("&commentstring")
+    if exists("&commentstring") && !empty(&commentstring)
         " echo &commentstring
         let [l, r] = vertex#util#surroundings()
         let l = vertex#util#strip(l)
