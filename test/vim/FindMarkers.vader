@@ -23,3 +23,28 @@ Execute (Find 2 markers):
 
   " Order markers should have them show up in order
   AssertEqual res, [{'2': {'content': '{{{', 'append': 0}}, {'4': {'content': '}}}', 'append': 0}}]
+
+########################################
+
+Given vim (Markers spanning past line 9):
+  line 1
+  " {{{
+  line 3
+  line 4
+  line 5
+  line 6
+  line 7
+  line 8
+  line 9
+  " }}}
+  line 11
+
+Execute (Order markers numerically rather than lexicographically):
+  let res = vertex#find_markers()
+  AssertEqual [{'2': {'content': '" {{{', 'append': 0}}, {'10': {'content': '" }}}', 'append': 0}}], res
+
+Execute (Combine ordered lists numerically for line numbers above 9):
+  let merged = vertex#util#combine_ordered_lists(
+    \ [{'2': {'content': '{{{', 'append': 0}}, {'100000': {'content': '{{{', 'append': 0}}],
+    \ [{'10': {'content': '}}}', 'append': 0}}, {'100005': {'content': '}}}', 'append': 0}}])
+  AssertEqual ['2', '10', '100000', '100005'], map(copy(merged), 'keys(v:val)[0]')
